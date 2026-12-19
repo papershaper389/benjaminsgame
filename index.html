@@ -33,6 +33,8 @@
     <symbol id="i-fish" viewBox="0 0 24 24"><path d="M2.5 12c4-6 11-6 15 0-4 6-11 6-15 0zM17.5 12l4-4.5v9z"/><circle cx="7.5" cy="11" r=".8"/></symbol>
     <symbol id="i-spear" viewBox="0 0 24 24"><path d="M4 20 19 5M19 5l-.5 6M19 5l-6 .5"/></symbol>
     <symbol id="i-flint" viewBox="0 0 24 24"><path d="M12 2.5c5 5 7.5 10.5 4.5 15.5-1.2 2-7.8 2-9 0-3-5-.5-10.5 4.5-15.5zM12 8v8"/></symbol>
+    <symbol id="i-gem" viewBox="0 0 24 24"><path d="M6 3.5h12L22 9.5 12 21 2 9.5zM2 9.5h20M9 3.5 7.5 9.5 12 21l4.5-11.5L15 3.5"/></symbol>
+    <symbol id="i-ring" viewBox="0 0 24 24"><circle cx="12" cy="15" r="6"/><path d="M9.5 6.5 12 3l2.5 3.5-2.5 2z"/></symbol>
     <symbol id="i-totem" viewBox="0 0 24 24"><path d="M9 3h6v18H9zM9 8.5h6M9 14h6M3.5 9l5.5 1.2M20.5 9 15 10.2"/><circle cx="11" cy="6" r=".6"/><circle cx="13" cy="6" r=".6"/></symbol>
     <symbol id="i-meat" viewBox="0 0 24 24"><path d="M15 3.5a6 6 0 0 1 3.5 8.5l-5.5 2.5-3.5-3.5zM9.5 11 4 17M4 17l-1 2.5 2.5-1M4 17l2.5 2.5"/></symbol>
     <symbol id="i-log" viewBox="0 0 24 24"><path d="M3 8h15v8H3zM18 8c2 0 3 1.8 3 4s-1 4-3 4"/><circle cx="18" cy="12" r="1.2"/></symbol>
@@ -82,14 +84,16 @@
       </div>
     </div>
     <div class="side">
+      <section class="card trader" id="trader" aria-live="polite" hidden></section>
       <section class="card" id="panel" aria-live="polite"></section>
+      <section class="card" id="fame" hidden></section>
       <section class="card" id="goal"></section>
       <section class="card shield" id="shield"></section>
       <section class="card log"><h3>Chronik</h3><ol id="log" aria-live="polite"></ol></section>
       <details class="card help">
         <summary>Spielhilfe</summary>
         <ul>
-          <li>Wald: Holzfäller und Jagdlager. Fluss: Fischerplatz. Felsen: Steinbruch. Wiese: Sammlerplatz, Acker, Hütten, Totempfahl.</li>
+          <li>Wald: Holzfäller und Jagdlager. Fluss: Fischerplatz. Felsen: Steinbruch. Wiese: Sammlerplatz, Acker, Hütten, Totempfahl, Schmuckmacher und Reliquie.</li>
           <li>Jeder Arbeitsplatz braucht einen freien Bewohner. Das Lagerfeuer bietet sechs Schlafplätze, jede Hütte vier weitere.</li>
           <li>Neue Gebäude gibt es mit jeder Stufe. Horde: Holzfäller, Fischerplatz, Sammlerplatz, Palisade. Sippe: Steinbruch, Jagdlager, Hütte, Heilerhütte. Dorf: Acker, Faustkeil-Werkstatt, Totempfahl.</li>
           <li>Jeder Bewohner isst pro Tag eine Portion Nahrung. Neue Menschen kommen, wenn Platz und Vorrat da sind.</li>

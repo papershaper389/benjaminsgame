@@ -21,10 +21,11 @@
     { k: 'food', n: 'Nahrung', i: 'meat' },
     { k: 'wood', n: 'Holz', i: 'log' },
     { k: 'stone', n: 'Stein', i: 'rock' },
-    { k: 'fur', n: 'Felle', i: 'pelt' }
+    { k: 'fur', n: 'Felle', i: 'pelt' },
+    { k: 'rar', n: 'Raritäten', i: 'gem' }
   ];
-  const NAMES = { food: 'Nahrung', wood: 'Holz', stone: 'Stein', fur: 'Felle' };
-  const ICON = { food: 'meat', wood: 'log', stone: 'rock', fur: 'pelt' };
+  const NAMES = { food: 'Nahrung', wood: 'Holz', stone: 'Stein', fur: 'Felle', rar: 'Raritäten' };
+  const ICON = { food: 'meat', wood: 'log', stone: 'rock', fur: 'pelt', rar: 'gem' };
   const SEASONS = ['Frühling', 'Sommer', 'Herbst', 'Winter'];
   const ERAS = ['Wandernde Horde', 'Sippe', 'Dorf', 'Stamm'];
   const WSM = [1, 1, 1, 0.8];
@@ -41,9 +42,11 @@
     jagd: { unlock: 1, name: 'Jagdlager', icon: 'spear', col: 'r-food', terrain: ['wald', 'wiese'], cost: { wood: 6, stone: 2 }, out: { food: 2, fur: 0.5 }, outBy: { wald: { food: 3, fur: 0.8 } }, sm: [1, 1, 1.1, 0.9], desc: 'Speerjäger bringen Fleisch und Felle. Im Wald fällt die Beute größer aus.' },
     huette: { unlock: 1, name: 'Hütte', icon: 'hut', col: 'r-fur', house: 4, terrain: ['wiese', 'wald'], cost: { wood: 10, fur: 1 }, tip: '+4 Schlafplätze', desc: 'Fellzelt auf Stangen. Vier weitere Schlafplätze.' },
     werk: { unlock: 2, name: 'Faustkeil-Werkstatt', icon: 'flint', col: 'r-stone', terrain: ['wiese', 'wald', 'fels'], cost: { wood: 8, stone: 6 }, tip: '+25 % für Nachbarfelder', desc: 'Hier werden Faustkeile geschlagen. Steigert angrenzende Arbeitsplätze um 25 %, höchstens 50 %.' },
-    totem: { unlock: 2, name: 'Totempfahl', icon: 'totem', col: 'accent', unique: true, terrain: ['wiese'], cost: { wood: 20, stone: 20, fur: 6 }, tip: 'Das Wahrzeichen des Stammes', desc: 'Der Totempfahl hält die Geschichte des Stammes fest.' }
+    totem: { unlock: 2, name: 'Totempfahl', icon: 'totem', col: 'accent', unique: true, terrain: ['wiese'], cost: { wood: 20, stone: 20, fur: 6 }, tip: 'Das Wahrzeichen des Stammes', desc: 'Der Totempfahl hält die Geschichte des Stammes fest.' },
+    schmuck: { unlock: 2, name: 'Schmuckmacher', icon: 'ring', col: 'accent', unique: true, terrain: ['wiese'], cost: { wood: 12, stone: 8, fur: 4 }, tip: 'Steigert die Bekanntheit und lockt Händler an', desc: 'Perlen, Muscheln und Knochen werden zu Ketten und Ringen. Wer solchen Schmuck trägt, redet über dieses Dorf. Händler kommen von weit her und tauschen Raritäten.' },
+    relikt: { unlock: 2, needs: 'schmuck', name: 'Reliquie', icon: 'gem', col: 'accent', unique: true, terrain: ['wiese'], cost: { wood: 30, stone: 40, fur: 10, rar: 8 }, tip: 'Weithin berühmt, bringt Reichtum', desc: 'Ein Schrein aus Stein, Gold und fernen Edelsteinen. Pilger und Händler kommen aus allen Tälern. Das Dorf wird berühmt und reich.' }
   };
-  const ORDER = ['holz', 'fisch', 'sammler', 'acker', 'stein', 'jagd', 'huette', 'heiler', 'palisade', 'werk', 'totem'];
+  const ORDER = ['holz', 'fisch', 'sammler', 'acker', 'stein', 'jagd', 'huette', 'heiler', 'palisade', 'werk', 'totem', 'schmuck', 'relikt'];
   const unlockNames = (era) => ORDER.filter((k) => B[k].unlock === era).map((k) => B[k].name).join(', ');
 
   /* ---------- Karte ---------- */
@@ -117,7 +120,7 @@
     const seed = Math.floor(Math.random() * 1e9);
     return {
       v: 1, seed: seed, day: 1, pop: 3, era: 0,
-      res: { food: 24, wood: 12, stone: 0, fur: 0 },
+      res: { food: 24, wood: 12, stone: 0, fur: 0, rar: 0 }, trader: null, trades: 0,
       tiles: genTiles(seed), seq: 2,
       log: [{ d: 1, t: 'Eine kleine Gruppe erreicht ein Tal mit Fluss und Wald. Das Lagerfeuer brennt.' }],
       speed: 1, paused: false, won: false, wonSeen: false
@@ -127,7 +130,10 @@
   function load() {
     try {
       const s = JSON.parse(localStorage.getItem(KEY));
-      if (s && s.v === 1 && Array.isArray(s.tiles) && s.tiles.length === N && s.res && Number.isFinite(s.pop)) return s;
+      if (s && s.v === 1 && Array.isArray(s.tiles) && s.tiles.length === N && s.res && Number.isFinite(s.pop)) {
+        s.res.rar = s.res.rar || 0; s.trades = s.trades || 0; s.trader = s.trader || null;
+        return s;
+      }
     } catch (e) {}
     return null;
   }
@@ -153,13 +159,51 @@
     return [x + 0.5 * (y & 1) - (COLS - 0.5) / 2, (y - (ROWS - 1) / 2) * 0.8660254];
   }
 
+  /* Schmuckmacher, Händler und Reliquie */
+  const has = (k) => state.tiles.some((q) => q.b === k);
+  const fame = () => (has('schmuck') ? 25 : 0) + (has('relikt') ? 75 : 0) + Math.min(40, (state.trades || 0) * 4);
+  const FAME_MAX = 140;
+  const wealth = () => (has('relikt') ? { food: 3, wood: 2, stone: 1, fur: 1 } : null);
+  const TRADE_BASE = { food: 14, wood: 10, stone: 8, fur: 3 };
+  const TRADERS = [
+    'Ein Händler von der Küste bringt Muscheln und Bernstein.',
+    'Ein Händler aus den Bergen zeigt schwarzes Obsidianglas.',
+    'Eine Karawane aus dem Süden führt Perlen und bunte Steine mit.',
+    'Ein Wanderer mit gestreiften Federn und seltenen Muscheln steht am Rand des Dorfes.'
+  ];
+  function newTrader() {
+    const keys = Object.keys(TRADE_BASE).filter((k) => state.res[k] >= TRADE_BASE[k] * 0.8 || Math.random() < 0.5);
+    const k = pick(keys.length ? keys : Object.keys(TRADE_BASE));
+    const get = Math.random() < 0.3 ? 2 : 1;
+    const disc = 1 - Math.min(0.3, fame() / 200);
+    const amt = Math.max(1, Math.round(TRADE_BASE[k] * get * (0.85 + Math.random() * 0.3) * disc));
+    state.trader = { until: state.day + 4, pay: k, amt: amt, get: get, text: pick(TRADERS) };
+    say(state.trader.text + ' Er bleibt ein paar Tage.');
+  }
+  function traderTick() {
+    const t = state.trader;
+    if (t && state.day > t.until) { state.trader = null; say('Der Händler ist weitergezogen.'); return; }
+    if (!t && has('schmuck') && Math.random() < 0.05 + fame() * 0.001) newTrader();
+  }
+  function trade(yes) {
+    const t = state.trader;
+    if (!t) return;
+    if (yes) {
+      if (state.res[t.pay] < t.amt) return;
+      state.res[t.pay] -= t.amt; state.res.rar += t.get; state.trades = (state.trades || 0) + 1;
+      say('Getauscht: ' + t.amt + ' ' + NAMES[t.pay] + ' gegen ' + t.get + ' ' + (t.get === 1 ? 'Rarität' : 'Raritäten') + '.');
+    } else say('Der Händler zieht ohne Tausch weiter.');
+    state.trader = null;
+    save(); lastSig = ''; render();
+  }
+
   /* Grundeinkommen: jeder Bewohner sammelt von sich aus etwas, auch ohne Arbeitsplatz */
   function baseIncome() {
     return { food: state.pop * 0.4 * (season() === 3 ? 0.25 : 1), wood: state.pop * 0.4 };
   }
   function compute() {
     const s = season();
-    const prod = { food: 0, wood: 0, stone: 0, fur: 0 };
+    const prod = { food: 0, wood: 0, stone: 0, fur: 0, rar: 0 };
     let housing = 0, count = 0;
     const prods = [];
     state.tiles.forEach((q, i) => {
@@ -190,6 +234,8 @@
     const base = baseIncome();
     prod.food += base.food;
     prod.wood += base.wood;
+    const wl = wealth();
+    if (wl) for (const k in wl) prod[k] += wl[k];
     return { prod: prod, housing: housing, count: count, employed: employed, info: info, base: base };
   }
 
@@ -209,12 +255,13 @@
       state.res.food = 0;
       if (state.pop > 1) { state.pop--; say('Hunger. Ein Bewohner zieht fort.'); }
       else say('Hunger. Der Letzte hält durch.');
-    } else if (state.pop < c.housing && state.res.food >= state.pop * 3 && Math.random() < 0.4) {
+    } else if (state.pop < c.housing && state.res.food >= state.pop * 3 && Math.random() < 0.4 + fame() * 0.002) {
       state.pop++;
       say(pick(['Ein Kind wurde geboren.', 'Ein Wanderer hat sich dem Dorf angeschlossen.']));
     }
     if (season() === 3 && dayIn() === 1) say('Der Winter beginnt. Eine Frostnacht droht, halte Brennholz bereit.');
     maybeEvent(c);
+    traderTick();
     checkEra();
     save();
     render();
@@ -344,15 +391,18 @@
     const b = B[key];
     if (!b || b.build === false || b.terrain.indexOf(q.t) < 0 || b.unlock > state.era || !canAfford(b.cost)) return;
     if (b.unique && state.tiles.some((t) => t.b === key)) return;
+    if (b.needs && !has(b.needs)) return;
     if (b.out && compute().employed >= state.pop) return;
     for (const k in b.cost) state.res[k] -= b.cost[k];
     q.b = key; q.n = state.seq++;
+    if (key === 'schmuck') say('Der Schmuckmacher öffnet seine Werkstatt. Bald werden Händler vorbeikommen.');
+    if (key === 'relikt') hit('Die Reliquie ist vollendet. Der Ruf des Dorfes reicht weit über die Berge, Pilger und Reichtum strömen herbei.');
     checkEra();
     save(); lastSig = ''; render(); loop();
   }
   function demolish() {
     const q = state.tiles[sel];
-    if (!q || !q.b || q.b === 'feuer' || q.b === 'totem') return;
+    if (!q || !q.b || q.b === 'feuer' || q.b === 'totem' || q.b === 'schmuck' || q.b === 'relikt') return;
     const b = B[q.b];
     ['wood', 'stone'].forEach((k) => { if (b.cost[k]) state.res[k] += Math.floor(b.cost[k] / 2); });
     q.b = null; q.n = 0;
@@ -406,7 +456,9 @@
     board.dataset.s = s;
   }
   function renderRes(c) {
-    $('res').innerHTML = RES.map((r) => {
+    const showRar = has('schmuck') || state.res.rar > 0;
+    $('res').style.gridTemplateColumns = 'repeat(' + (showRar ? 5 : 4) + ', minmax(0, 1fr))';
+    $('res').innerHTML = RES.filter((r) => r.k !== 'rar' || showRar).map((r) => {
       const rate = r.k === 'food' ? c.prod.food - state.pop : c.prod[r.k];
       const cls = rate < -0.05 ? 'neg' : rate > 0.05 ? 'pos' : '';
       const sign = rate < -0.05 ? '−' : '+';
@@ -467,6 +519,7 @@
     const missing = Object.keys(b.cost).filter((k) => state.res[k] < b.cost[k]).map((k) => Math.ceil(b.cost[k] - state.res[k]) + ' ' + NAMES[k]);
     if (b.unlock > state.era) why = 'Frei ab Stufe ' + ERAS[b.unlock] + '.';
     else if (b.unique && state.tiles.some((t) => t.b === key)) why = 'Steht bereits.';
+    else if (b.needs && !has(b.needs)) why = 'Braucht erst den ' + B[b.needs].name + '.';
     else if (missing.length) why = 'Es fehlt: ' + missing.join(', ');
     else if (b.out && c.employed >= state.pop) why = 'Kein freier Bewohner.';
     return '<button type="button" class="opt" data-build="' + key + '"' + (why ? ' disabled' : '') + '>' +
@@ -489,7 +542,7 @@
     let h = '<div class="ph"><span style="color:var(--' + (q.b ? B[q.b].col : 'muted') + ')">' + ic(q.b ? B[q.b].icon : T.i) + '</span><div><h2>' + (q.b ? B[q.b].name : T.n) + '</h2><p class="muted">' + T.n + ' · Reihe ' + y + ', Spalte ' + x + '</p></div></div>';
     if (q.b) {
       h += infoHTML(sel, c);
-      if (q.b !== 'feuer' && q.b !== 'totem') {
+      if (q.b !== 'feuer' && q.b !== 'totem' && q.b !== 'schmuck' && q.b !== 'relikt') {
         const b = B[q.b];
         const back = ['wood', 'stone'].filter((k) => b.cost[k]).map((k) => Math.floor(b.cost[k] / 2) + ' ' + NAMES[k]).join(', ');
         h += '<button type="button" class="btn" data-demolish="1">Abreißen' + (back ? ' (+' + back + ')' : '') + '</button>';
@@ -498,6 +551,24 @@
       h += '<div class="opts">' + ORDER.filter((k) => B[k].terrain.indexOf(q.t) >= 0).sort((a, b) => (B[a].unlock > state.era) - (B[b].unlock > state.era)).map((k) => optHTML(k, q, c)).join('') + '</div>';
     }
     el.innerHTML = h;
+  }
+  function renderTrader() {
+    const el = $('trader'), t = state.trader;
+    if (!t) { el.hidden = true; el.innerHTML = ''; return; }
+    const ok = state.res[t.pay] >= t.amt, left = Math.max(0, t.until - state.day + 1);
+    el.hidden = false;
+    el.innerHTML = '<h3>Händler zu Besuch</h3><p>' + t.text + '</p><p>Er bietet <b>' + t.get + ' ' + (t.get === 1 ? 'Rarität' : 'Raritäten') + '</b> für <b>' + t.amt + ' ' + NAMES[t.pay] + '</b>. Er bleibt noch ' + left + pl(left, ' Tag', ' Tage') + '.</p>' +
+      '<div class="row"><button type="button" class="btn primary" data-trade="yes"' + (ok ? '' : ' disabled') + '>Tauschen</button><button type="button" class="btn" data-trade="no">Ablehnen</button></div>' +
+      (ok ? '' : '<p class="muted">Es fehlen noch ' + Math.ceil(t.amt - state.res[t.pay]) + ' ' + NAMES[t.pay] + '.</p>');
+  }
+  function renderFame() {
+    const el = $('fame');
+    if (!has('schmuck')) { el.hidden = true; return; }
+    const f = fame(), rel = has('relikt');
+    el.hidden = false;
+    el.innerHTML = '<h3>Bekanntheit des Dorfes</h3><div class="bar"><i style="width:' + Math.round(100 * f / FAME_MAX) + '%"></i></div><p class="muted">' + f + ' von ' + FAME_MAX + '. Mehr Bekanntheit lockt öfter Händler an, senkt ihre Preise und bringt mehr Zuzug.</p>' +
+      (rel ? '<p>Die Reliquie bringt jeden Tag +3 Nahrung, +2 Holz, +1 Stein und +1 Fell.</p>'
+        : '<p class="muted">Reliquie: ' + Math.min(state.res.rar, 8) + '/8 Raritäten gesammelt. Sie braucht außerdem 30 Holz, 40 Stein und 10 Felle.</p>');
   }
   function renderGoal(c) {
     const tot = state.tiles.some((q) => q.b === 'totem');
@@ -555,7 +626,7 @@
     const c = compute();
     renderHead(c); renderRes(c); renderFolk(c); renderTiles(c);
     if (scene3d) scene3d.sync(c);
-    renderPanel(c); renderGoal(c); renderShield(); renderLog(); renderCtl(); renderWin();
+    renderPanel(c); renderTrader(); renderFame(); renderGoal(c); renderShield(); renderLog(); renderCtl(); renderWin();
   }
   function floaters(c) {
     if (reduce) return;
@@ -635,6 +706,7 @@
     const mFish = std('#9fb7c4'), mSkin = std('#d9a47a'), mFoam = std('#e8f3f6');
     const mSoil = std('#6b4a30'), mSoil2 = std('#8a6340');
     const mFlame = new T3.MeshBasicMaterial({ color: 0xff9a2e });
+    const mRelic = new T3.MeshBasicMaterial({ color: 0x7ee8d0 });
     const mFlame2 = new T3.MeshBasicMaterial({ color: 0xffd36b });
     const mFrame = new T3.MeshBasicMaterial({ color: 0xf3d28f });
 
@@ -807,7 +879,31 @@
       M(G.sph, mBerry2, 0.07, 0.07, 0.07, 0.3, 0.1, 0.14, p);
       M(G.sph, mGreen, 0.08, 0.1, 0.08, 0.28, 0.1, -0.1, p);
     }
-    const BLD = { palisade: bPalisade, heiler: bHeiler, acker: bAcker, feuer: bFeuer, sammler: bSammler, holz: bHolz, stein: bStein, fisch: bFisch, jagd: bJagd, huette: bHuette, werk: bWerk, totem: bTotem };
+    function bSchmuck(p) {
+      M(G.box, mWood, 0.62, 0.05, 0.5, 0, 0.025, 0, p);
+      [[-0.26, -0.2], [0.26, -0.2], [-0.26, 0.2], [0.26, 0.2]].forEach((o) => M(G.cyl6, mTrunk, 0.05, 0.5, 0.05, o[0], 0.27, o[1], p));
+      const roof = M(G.cone4, mFur, 0.95, 0.3, 0.8, 0, 0.62, 0, p); roof.rotation.y = Math.PI / 4;
+      M(G.box, mWood, 0.5, 0.05, 0.3, 0, 0.18, 0, p);
+      [mRed, mBerry2, mOchre, mFish, mBone].forEach((m, k) => M(G.sph, m, 0.06, 0.06, 0.06, -0.18 + k * 0.09, 0.24, 0.02, p));
+      [-0.2, 0, 0.2].forEach((x, k) => {
+        M(G.cyl6, mDark, 0.01, 0.2, 0.01, x, 0.42, 0.22, p);
+        [mRed, mOchre, mBone].forEach((m, j) => M(G.sph, m, 0.045, 0.045, 0.045, x, 0.46 - j * 0.07 - k * 0.01, 0.23, p));
+      });
+    }
+    function bRelikt(p) {
+      M(G.cyl8, mRock2, 0.9, 0.08, 0.9, 0, 0.04, 0, p);
+      M(G.cyl8, mRock, 0.66, 0.1, 0.66, 0, 0.13, 0, p);
+      M(G.cyl8, mRock2, 0.44, 0.1, 0.44, 0, 0.23, 0, p);
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * 6.283;
+        M(G.cyl6, mBone, 0.07, 0.42, 0.07, Math.cos(a) * 0.38, 0.3, Math.sin(a) * 0.38, p);
+        M(G.sph, mOchre, 0.06, 0.06, 0.06, Math.cos(a) * 0.38, 0.54, Math.sin(a) * 0.38, p);
+      }
+      M(G.cyl8, mOchre, 0.12, 0.34, 0.12, 0, 0.45, 0, p);
+      const gem = M(G.ico, mRelic, 0.3, 0.38, 0.3, 0, 0.8, 0, p); gem.castShadow = false;
+      return { gem: gem };
+    }
+    const BLD = { schmuck: bSchmuck, relikt: bRelikt, palisade: bPalisade, heiler: bHeiler, acker: bAcker, feuer: bFeuer, sammler: bSammler, holz: bHolz, stein: bStein, fisch: bFisch, jagd: bJagd, huette: bHuette, werk: bWerk, totem: bTotem };
 
     /* Aufbau der Karte */
     const tg = [], parts = [], bases = [];
@@ -1083,6 +1179,7 @@
         fireLight.intensity = fireBase * (1 + 0.15 * Math.sin(t * 11) + 0.1 * Math.sin(t * 23));
       }
       fxUpdate(t);
+      parts.forEach((p) => { if (p.anim && p.anim.gem) { p.anim.gem.rotation.y = anim ? t * 0.8 : 0; p.anim.gem.position.y = 0.8 + (anim ? 0.03 * Math.sin(t * 2) : 0); } });
       crowd.forEach((p, j) => {
         if (!p.g.visible) return;
         if (p.m === 'w') {
@@ -1175,6 +1272,10 @@
     const b = e.target.closest('[data-build]');
     if (b) { build(b.dataset.build); return; }
     if (e.target.closest('[data-demolish]')) demolish();
+  });
+  $('trader').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-trade]');
+    if (b) trade(b.dataset.trade === 'yes');
   });
   $('seg').addEventListener('click', (e) => {
     const b = e.target.closest('button');
