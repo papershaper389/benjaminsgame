@@ -679,6 +679,7 @@
       sun.color.set(dk ? '#ffc98a' : '#fff2dc');
       const sk = (dk ? SKY.d : SKY.l)[s];
       board.style.background = 'linear-gradient(' + sk[0] + ',' + sk[1] + ')';
+      if (typeof fxPalette === 'function' && typeof fog !== 'undefined') fxPalette();
       dirty = true;
     }
 
@@ -863,6 +864,105 @@
     let seedSeen = null, seasonSeen = -1, fireIdx = -1, dirty = true, hoverI = null;
     function rebuildAll() { for (let i = 0; i < N; i++) buildTile(i); }
 
+    /* ---------- Grafik-Effekte: Nebel, Rauch, Feuerschein, Schnee und Laub ---------- */
+    let fx = !reduce;
+    try { const v = localStorage.getItem('steinzeitdorf-fx'); if (v === '1') fx = true; else if (v === '0') fx = false; } catch (e) {}
+    const fog = new T3.Fog(0xdddddd, 1e4, 1e5);
+    scene.fog = fog;
+    const fogCol = new T3.Color();
+    const glowTex = (function () {
+      const c = document.createElement('canvas'); c.width = c.height = 64;
+      const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+      g.addColorStop(0, 'rgba(255,205,120,1)'); g.addColorStop(0.35, 'rgba(255,150,50,0.45)'); g.addColorStop(1, 'rgba(255,120,30,0)');
+      x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+      return new T3.CanvasTexture(c);
+    })();
+    const glow = new T3.Sprite(new T3.SpriteMaterial({ map: glowTex, blending: T3.AdditiveBlending, depthWrite: false, transparent: true, fog: false }));
+    glow.scale.set(1.5, 1.5, 1);
+    glow.raycast = function () {};
+
+    /* Rauch: kleine graue Kugeln, die aufsteigen, wachsen und verblassen */
+    const smoke = new T3.Group(); scene.add(smoke);
+    const puffs = [];
+    for (let k = 0; k < 64; k++) {
+      const m = new T3.Mesh(G.sph, new T3.MeshBasicMaterial({ color: 0x8a8580, transparent: true, opacity: 0, depthWrite: false }));
+      m.visible = false; m.castShadow = false; m.receiveShadow = false; m.raycast = function () {};
+      smoke.add(m); puffs.push({ m: m, src: -1, ph: k * 0.37 % 1, str: 1 });
+    }
+    function smokeSources() {
+      const src = []; let huts = 0;
+      state.tiles.forEach((q, i) => {
+        if (q.b === 'feuer') src.push({ i: i, n: 8, str: 1, y: 0.5 });
+        else if (q.b === 'huette' && huts < 12) { huts++; src.push({ i: i, n: 3, str: 0.55, y: 0.62 }); }
+      });
+      let k = 0;
+      src.forEach((o) => { for (let j = 0; j < o.n && k < puffs.length; j++, k++) { puffs[k].src = o.i; puffs[k].ph = j / o.n + (o.i % 7) * 0.13; puffs[k].str = o.str; puffs[k].y = o.y; } });
+      for (; k < puffs.length; k++) puffs[k].src = -1;
+    }
+
+    /* Schnee im Winter, Laub im Herbst */
+    const PN = 320, ppos = new Float32Array(PN * 3), pph = [];
+    for (let k = 0; k < PN; k++) {
+      ppos[k * 3] = (Math.random() - 0.5) * 26; ppos[k * 3 + 1] = Math.random() * 11; ppos[k * 3 + 2] = (Math.random() - 0.5) * 26;
+      pph.push(Math.random() * 6.283);
+    }
+    const pgeo = new T3.BufferGeometry();
+    pgeo.setAttribute('position', new T3.BufferAttribute(ppos, 3));
+    const pmat = new T3.PointsMaterial({ color: 0xffffff, size: 0.11, sizeAttenuation: true, transparent: true, opacity: 0.9, depthWrite: false, fog: false });
+    const flakes = new T3.Points(pgeo, pmat);
+    flakes.frustumCulled = false; flakes.visible = false; flakes.raycast = function () {};
+    scene.add(flakes);
+    let lastT = 0, fall = 0;
+
+    function fxPalette() {
+      const dk = isDark(), s = season(), sk = (dk ? SKY.d : SKY.l)[s];
+      fogCol.set(sk[0]).lerp(new T3.Color(sk[1]), 0.55);
+      fog.color.copy(fogCol);
+      glow.material.opacity = dk ? 0.95 : 0.4;
+      const sm = dk ? 0xb9b1a8 : 0x8a8580;
+      puffs.forEach((p) => p.m.material.color.setHex(sm));
+      fall = s === 3 ? 1 : (s === 2 ? 2 : 0);
+      if (fall === 1) { pmat.color.set(dk ? '#e9eef2' : '#ffffff'); pmat.size = 0.11; pgeo.setDrawRange(0, PN); }
+      else if (fall === 2) { pmat.color.set('#d98a2b'); pmat.size = 0.14; pgeo.setDrawRange(0, 90); }
+      flakes.visible = fx && anim && fall > 0;
+      glow.visible = fx;
+    }
+    function fxUpdate(t) {
+      const dist = Math.hypot(R, CH) * zoom;
+      if (fx) { fog.near = dist * 0.9; fog.far = dist * 2.3; } else { fog.near = 1e4; fog.far = 1e5; }
+      const dt = Math.min(0.1, Math.max(0, t - lastT)); lastT = t;
+      if (fx && anim) {
+        glow.scale.setScalar(1.5 * (1 + 0.08 * Math.sin(t * 9) + 0.05 * Math.sin(t * 21)));
+        puffs.forEach((p) => {
+          const m = p.m;
+          if (p.src < 0) { m.visible = false; return; }
+          const g = tg[p.src], h = TH[state.tiles[p.src].t] + g.position.y;
+          const k = (t * 0.16 + p.ph) % 1;
+          m.visible = true;
+          m.position.set(g.position.x + Math.sin(k * 5 + p.ph * 9) * 0.04 + k * 0.22, h + p.y + k * 1.15, g.position.z + k * 0.08);
+          m.scale.setScalar((0.07 + k * 0.24) * (0.7 + 0.3 * p.str));
+          m.material.opacity = Math.min(1, k * 7) * (1 - k) * 0.36 * p.str;
+        });
+        if (fall > 0) {
+          const a = pgeo.attributes.position, v = a.array, sp = fall === 1 ? 0.9 : 0.55, n = fall === 1 ? PN : 90;
+          for (let k = 0; k < n; k++) {
+            v[k * 3 + 1] -= sp * dt * (0.7 + (k % 5) * 0.12);
+            v[k * 3] += Math.sin(t * 0.9 + pph[k]) * 0.25 * dt * (fall === 2 ? 2 : 1);
+            if (v[k * 3 + 1] < 0) { v[k * 3 + 1] += 11; v[k * 3] = (Math.random() - 0.5) * 26; v[k * 3 + 2] = (Math.random() - 0.5) * 26; }
+          }
+          a.needsUpdate = true;
+          flakes.position.set(cx, 0, cz);
+        }
+      } else {
+        puffs.forEach((p) => { p.m.visible = false; });
+      }
+    }
+    function setFx(on) {
+      fx = !!on;
+      try { localStorage.setItem('steinzeitdorf-fx', fx ? '1' : '0'); } catch (e) {}
+      fxPalette(); dirty = true;
+    }
+
     /* Selektionsrahmen */
     const frame = new T3.Group();
     mFrame.side = T3.DoubleSide;
@@ -982,6 +1082,7 @@
         fl[1].scale.y = 0.22 * (1 + 0.2 * Math.sin(t * 17 + 1));
         fireLight.intensity = fireBase * (1 + 0.15 * Math.sin(t * 11) + 0.1 * Math.sin(t * 23));
       }
+      fxUpdate(t);
       crowd.forEach((p, j) => {
         if (!p.g.visible) return;
         if (p.m === 'w') {
@@ -1019,10 +1120,11 @@
         if (q.b) {
           p.anim = BLD[q.b](p.bld) || null;
           p.t0 = anim ? now() : -100;
-          if (q.b === 'feuer') { p.bld.add(fireLight); fireLight.position.set(0, 0.45, 0); }
+          if (q.b === 'feuer') { p.bld.add(fireLight); fireLight.position.set(0, 0.45, 0); p.bld.add(glow); glow.position.set(0, 0.32, 0); }
         }
       });
       fireIdx = state.tiles.findIndex((q) => q.b === 'feuer');
+      smokeSources();
       syncPeople(c);
       dirty = true;
     }
@@ -1049,7 +1151,7 @@
         dirty = false;
       }
     })();
-    return { sync: sync, project: project, zoomBy: function (f) { setZoom(zoom * f); } };
+    return { sync: sync, project: project, zoomBy: function (f) { setZoom(zoom * f); }, setFx: setFx, fxOn: function () { return fx; } };
   }
 
   /* ---------- Eingaben ---------- */
@@ -1122,6 +1224,9 @@
     if (scene3d) {
       $('hint3d').hidden = false;
       $('zoomseg').hidden = false;
+      const fxb = $('fxbtn'), fxLabel = () => { const on = scene3d.fxOn(); fxb.textContent = 'Effekte: ' + (on ? 'an' : 'aus'); fxb.setAttribute('aria-pressed', on ? 'true' : 'false'); };
+      fxb.hidden = false; fxLabel();
+      fxb.addEventListener('click', () => { scene3d.setFx(!scene3d.fxOn()); fxLabel(); });
       $('zin').addEventListener('click', () => scene3d.zoomBy(0.75));
       $('zout').addEventListener('click', () => scene3d.zoomBy(1.33));
     }
